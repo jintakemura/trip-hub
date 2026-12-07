@@ -84,8 +84,9 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all,walletAccount=
     const period=hint('');
     const updatePeriod=()=>{const t=current();period.textContent='対象期間　'+t.start+' 〜 '+t.end;message('');};
     picker.addEventListener('change',updatePeriod);updatePeriod();
-    const filePicker=field('PDF・カレンダー・テキストを選択（複数可）',file);
+    const filePicker=field('PDFなどを選択（複数可）',file);
     filePicker.classList.add('jh-file-picker');
+    filePicker.insertBefore(E('small','','または、ここにドラッグ＆ドロップ'),file);
     const fileList=E('div','jh-stack');
     const fileStatus=el('p',{class:'jh-note',role:'status'});
     const sources=[];
@@ -114,7 +115,7 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all,walletAccount=
     const storeInfo=hint('');
     const archive=el('aside',{class:'jh-archive'},[storeInfo,storePDF]);
     const refreshFiles=()=>{
-      filePicker.firstElementChild.textContent=sources.length?'＋ ファイルを追加（複数可）':'PDF・カレンダー・テキストを選択（複数可）';
+      filePicker.firstElementChild.textContent=sources.length?'ファイルを追加（複数可）':'PDFなどを選択（複数可）';
       const distinct=new Map();
       for(const s of sources){
         const value=s.raw.value.trim();
@@ -288,7 +289,7 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all,walletAccount=
     const paste=el('details',{class:'jh-guide jh-paste'},[E('summary','','予約メールを貼り付ける・記入例を見る'),
       hint('Booking.com・Trip.com・Agoda・Expedia・楽天トラベルなどの予約確認メールから、旅程に必要な部分だけを貼り付けてください。'),
       field('予約内容（日本語・英語）',area),guide]);
-    input.append(filePicker,hint('ドラッグ＆ドロップにも対応。PDFは各20MB、.ics・.txtは各300KBまで。'),
+    input.append(filePicker,hint('PDFは各20MBまで。カレンダー（.ics）とテキスト（.txt）は各300KBまで。'),
       fileStatus,fileList,paste,hint('文字の読み取りはこの端末内で行います。予約サイトとの自動同期や原本の自動保存は行いません。'),
       el('div',{class:'jh-row jh-read-actions'},[read,manual]));
     body.append(field('追加する旅',picker),period,archive,input,review,status,saveBtn);

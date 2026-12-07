@@ -66,7 +66,13 @@ body:has(.jh-dialog[open]){overflow:hidden}
 .jh-archive p{color:var(--ink);flex:1 1 280px;font-size:14px}
 .jh-dialog .jh-archive .jh-store{background:#126663;color:#fff;border:1px solid #126663;font-weight:700;min-height:46px}
 .jh-archive,.jh-source,.jh-card{min-width:0;overflow-wrap:anywhere}
-.jh-dialog .jh-file-picker{min-height:68px;cursor:pointer}
+.jh-dialog .jh-top button{min-width:68px;min-height:44px}
+.jh-dialog .jh-file-picker{box-sizing:border-box;min-height:78px;cursor:pointer;flex-direction:column;gap:5px;padding:13px 8px;background:color-mix(in srgb,var(--teal) 6%,var(--surface))}
+.jh-dialog .jh-file-picker span{display:inline-flex;gap:8px;align-items:center;font-size:15px;line-height:1.45}
+.jh-dialog .jh-file-picker span::before{content:"";width:21px;height:21px;flex:none;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5'/%3E%3C/svg%3E") center/contain no-repeat}
+.jh-dialog .jh-file-picker small{color:var(--muted);font-size:12px;font-weight:500;line-height:1.5}
+@media(pointer:coarse){.jh-dialog .jh-file-picker small{display:none}.jh-dialog .jh-file-picker{min-height:64px}}
+@media(max-width:380px){.jh-dialog .jh-top{padding:9px 13px}.jh-dialog .jh-top h2{font-size:18px}}
 .jh-dialog .jh-file-picker.is-dragging{outline:3px solid var(--teal);background:var(--accent-soft)}
 .jh-dialog .jh-file-picker *{overflow-wrap:anywhere}
 .jh-source .jh-row{margin-bottom:5px}
