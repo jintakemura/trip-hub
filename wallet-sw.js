@@ -1,6 +1,6 @@
 /* Only public viewer code is cached here. Never cache API traffic, signed links,
    personal files, account data, share links or the authenticated application. */
-const version='triphub-ticket-v4';
+const version='triphub-ticket-v5';
 const publicFiles=['wallet.html','wallet.js','wallet.css','vendor/pdf.min.js','vendor/pdf.worker.min.js','vendor/jsQR.js']
   .map(file=>new URL(file,self.registration.scope).href);
 self.addEventListener('install',event=>event.waitUntil((async()=>{

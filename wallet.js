@@ -232,6 +232,16 @@
         selected=i;
         controls.querySelectorAll('[data-qr]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.qr)===i)));
         show(codes[i],true);
+        requestAnimationFrame(()=>{
+          if(!active() || !stage.isConnected || host.querySelector('.tw-full'))return;
+          const dialog=stage.closest('dialog');
+          if(!dialog)return;
+          const bounds=dialog.getBoundingClientRect(),image=stage.getBoundingClientRect();
+          const header=dialog.querySelector('.tw-header').offsetHeight;
+          if(image.bottom>bounds.bottom-12 || image.top<bounds.top+header){
+            dialog.scrollTop+=image.top-bounds.top-header-Math.max(0,(bounds.height-header-image.height)/2);
+          }
+        });
         sub.textContent=at+' / '+count+' ページ　・　QR '+(i+1)+' / '+codes.length+'　原本を確認してから提示してください。';
       };
       if(count>1) {
@@ -389,7 +399,7 @@
       const ok=el('button',create?'保管庫を作成':'保管庫を開く','tw-primary');
       form.append(label);if(create)form.append(again);
       form.append(ok);
-      body.append(el('h3',create?'この端末で圏外でも使えるようにする':'保存した書類を見る'),note(create?'端末ごとの暗証番号で暗号化します。番号を忘れたり、サイトのデータを消した場合は復元できません。原本は別に保管してください。':'旅程や共有リンクからは見えない、この端末だけの保管庫です。'),form);
+      body.append(el('h3',create?'この端末の暗証番号を設定':'保存した書類を見る'),note(account?'同じアカウントで同期した書類を受け取ります。暗証番号は端末ごとに設定できます。旅程の共有相手には書類は見えません。':'この端末の暗証番号で、保存済みの書類を開きます。'),form);
 
       form.onsubmit=async e=>{
         e.preventDefault();ok.disabled=true;message('');
@@ -418,6 +428,107 @@
       return {docs:records.filter(x=>x.status==='fulfilled').map(x=>x.value),missed:records.filter(x=>x.status==='rejected').length};
     }
     const fileOf=async doc=>new Blob([await decrypt(key,await get('blob:'+doc.id),doc.id+':file')],{type:doc.type});
+    // The local vault keeps its own PIN. The account key never goes into IndexedDB.
+    const cloud=account && window.__sb?.storage && !new URLSearchParams(location.search).has('s')
+      ? window.__sb.storage.from('trip-wallet') : null;
+    const cloudPath=digest=>account+'/'+digest+'.bin';
+    const unwrap=result=>{if(result.error)throw result.error;return result.data;};
+    async function accountKey(){
+      const session=unwrap(await window.__sb.auth.getSession());
+      if(session.session?.user.id!==account)throw Error('Account changed');
+      const hex=unwrap(await window.__sb.rpc('my_trip_wallet_key'));
+      if(!/^[a-f0-9]{64}$/.test(hex))throw Error('Invalid key');
+      return crypto.subtle.importKey('raw',Uint8Array.from(hex.match(/../g),v=>parseInt(v,16)),'AES-GCM',false,['encrypt','decrypt']);
+    }
+    async function remoteFiles(){
+      const files=new Map();
+      for(let offset=0;;offset+=100){
+        const page=unwrap(await cloud.list(account,{limit:100,offset,sortBy:{column:'name',order:'asc'}}));
+        for(const item of page){
+          if(/^[a-f0-9]{64}\.bin$/.test(item.name))files.set(item.name.slice(0,64),item.updated_at);
+        }
+        if(page.length<100)return files;
+      }
+    }
+    async function sendFile(secret,doc,file){
+      const {name,route,date,type,created,digest}=doc;
+      const head=encoder.encode(JSON.stringify({name,route,date,type,created,digest})+'\n');
+      const path=cloudPath(digest);
+      const payload=await encrypt(secret,await new Blob([head,file]).arrayBuffer(),path);
+      const blob=new Blob([payload.iv,payload.body],{type:'application/octet-stream'});
+      unwrap(await cloud.upload(path,blob,{upsert:true,cacheControl:'0'}));
+    }
+    async function receiveFile(secret,digest,stamp,previous){
+      const path=cloudPath(digest);
+      const blob=unwrap(await cloud.download(path));
+      const bytes=new Uint8Array(await blob.arrayBuffer());
+      const data=new Uint8Array(await decrypt(secret,{iv:bytes.slice(0,12),body:bytes.slice(12)},path));
+      const end=data.indexOf(10);
+      if(end<1 || end>65536)throw Error('Invalid header');
+      const {name,route,date,type,created}=JSON.parse(decoder.decode(data.slice(0,end)));
+      const file=new Blob([data.subarray(end+1)],{type});
+      if(!Object.values(fileTypes).includes(type)||file.size>20971520||await fingerprint(file)!==digest)throw Error('Invalid file');
+      const id=previous?.id || owner+':doc:'+digest;
+      const record={name,route,date,type,created,digest,size:file.size,sync:'saved',stamp};
+      const meta=await encrypt(key,encoder.encode(JSON.stringify(record)),id);
+      const content=await encrypt(key,await file.arrayBuffer(),id+':file');
+      return {id,meta,content};
+    }
+    async function syncDocs(docs,includeLocal,active,progress){
+      const files=await remoteFiles();
+      const local=new Map(),uploaded=[],issues=[];
+      let changed=false,secret;
+      async function saveMeta(doc){
+        const {id,...fields}=doc;
+        const meta=await encrypt(key,encoder.encode(JSON.stringify(fields)),id);
+        if(!active())return;
+        await tx(s=>{
+          const old=s.get(id);
+          old.onsuccess=()=>{if(old.result)s.put(meta,id);};
+        },true);
+        changed=true;
+      }
+      for(const doc of docs){
+        if(!active())return;
+        try{
+          if(!doc.digest)doc.digest=await fingerprint(await fileOf(doc));
+          local.set(doc.digest,doc);
+          if(doc.sync==='pending'||(includeLocal && !doc.sync && !files.has(doc.digest))){
+            progress('送信中　'+doc.name);
+            secret ||= await accountKey();
+            await sendFile(secret,doc,await fileOf(doc));
+            uploaded.push(doc);
+          }else if(doc.sync==='saved'&&!files.has(doc.digest)){
+            await saveMeta({...doc,sync:null,stamp:null});
+          }
+        }catch{issues.push(doc.name);}
+      }
+      if(uploaded.length){
+        const updated=await remoteFiles();
+        for(const doc of uploaded){
+          if(!updated.has(doc.digest)){issues.push(doc.name);continue;}
+          await saveMeta({...doc,sync:'saved',stamp:updated.get(doc.digest)});
+        }
+      }
+      let received=0;
+      for(const [digest,stamp] of files){
+        if(!active())return;
+        const existing=local.get(digest);
+        if(existing?.sync==='pending'||(existing?.sync==='saved' && stamp && stamp===existing.stamp))continue;
+        try{
+          progress('受信中　'+(received+1)+'件目');
+          secret ||= await accountKey();
+          const {id,meta,content}=await receiveFile(secret,digest,stamp,existing);
+          if(!active())return;
+          await tx(s=>{s.put(meta,id);s.put(content,'blob:'+id);},true);
+          changed=true;received++;
+        }catch{issues.push(digest);}
+      }
+      if(received)cacheViewer();
+      const info=issues.length?issues.length+'件の同期に失敗しました。再度同期してください。':
+        '同期完了　送信 '+uploaded.length+'件・受信 '+received+'件';
+      return {changed,info};
+    }
     async function add(incoming=[],known){
       clear();
       const token=version,active=()=>box.open && token===version;
@@ -447,7 +558,7 @@
         heading.textContent=queue.length?'選択中 '+queue.length+'件　合計 '+fileSize(queue.reduce((sum,item)=>sum+item.file.size,0)):'';
         defaults.hidden=queue.length<2;
         heading.hidden=!queue.length;cards.hidden=!queue.length;
-        save.textContent=queue.length>1?queue.length+'件をまとめて保存':'この端末に保存';
+        save.textContent=queue.length>1?queue.length+'件をまとめて保存':cloud?'保存して同期':'この端末に保存';
         save.disabled=!queue.length || saving || reading;
       }
       function preview(item,opener){
@@ -530,7 +641,7 @@
       form.append(el('h3','チケット・確認書を追加'),prompt,
         note('1ファイル20MBまで。ここにドラッグ＆ドロップもできます。'),
         feedback,heading,defaults,cards,progress,action,
-        note('この端末だけに保存します。旅程を共有している相手には送信されません。'));
+        note(cloud?'この端末に保存し、本人のアカウントに暗号化して同期します。旅程の共有相手には送信されません。':'この端末だけに保存します。'));
       body.append(form);refresh();
       form.onsubmit=async e=>{
         e.preventDefault();
@@ -549,7 +660,7 @@
             try{
               const id=owner+':doc:'+crypto.randomUUID();
               const data={name:item.label.value.trim(),route:item.routeNode.value.trim(),date:item.dateNode.value,type:item.type,
-                created:Date.now(),digest:item.digest,size:item.file.size};
+                created:Date.now(),digest:item.digest,size:item.file.size,sync:cloud?"pending":null};
               const meta=await encrypt(key,encoder.encode(JSON.stringify(data)),id);
               const content=await encrypt(key,await item.file.arrayBuffer(),id+':file');
               if(!active())return;
@@ -564,12 +675,20 @@
           progress.textContent='圏外表示の準備を確認しています…';
           const ready=await prepared;
           if(!active())return;
-          const result=count+'件を保存しました。'+(ready?'':'圏外表示の準備が未完了です。一覧から「圏外表示を確認」を押してください。');
+          let notice='';
+          if(cloud && count && navigator.onLine){
+            try{
+              const result=await syncDocs(stored,false,active,text=>{progress.textContent=text;});
+              if(!active())return;
+              notice=result.info;
+            }catch{notice='端末に保存済みです。同期できなかった書類は、接続後に「今すぐ同期」を押してください。';}
+          }
+          const result=count+'件を端末に保存しました。'+(ready?'':'圏外表示の準備が未完了です。一覧から「圏外表示を確認」を押してください。');
           if(queue.length){
-            message(result+'未保存の'+queue.length+'件だけ残しています。');
+            message(result+notice+'未保存の'+queue.length+'件だけ残しています。');
             box.scrollTop=0;
           }else{
-            await list({recent:savedIds});
+            await list({recent:savedIds,notice});
             if(box.open)message(result+(ready?'圏外でも開けます。':''));
           }
         }catch{fail();}
@@ -592,6 +711,38 @@
         }));
       controls.classList.add('tw-actions');
       body.append(controls,note('この端末に保存済み '+docs.length+'件。閉じると再びロックされます。'));
+      const active=()=>token===version && box.open;
+      if(cloud){
+        const syncNote=note(state.notice||'');
+        syncNote.setAttribute('role','status');
+        const refresh=button('今すぐ同期',()=>run(false));
+        const migrate=button('この端末のみの書類を一括同期',()=>run(true));
+        const localCount=docs.filter(d=>!d.sync).length;
+        const actions=row(refresh);
+        if(localCount)actions.append(migrate);
+        body.append(actions,syncNote);
+        if(localCount)body.append(note('この端末だけにある書類が'+localCount+'件あります。一括同期すると、同じアカウントのスマホでも開けます。'));
+        let busy=false;
+        async function run(includeLocal){
+          if(busy||!active())return;
+          if(!navigator.onLine){syncNote.textContent='圏外です。端末に保存した書類を開けます。';return;}
+          busy=refresh.disabled=migrate.disabled=true;
+          const report=text=>{if(active())syncNote.textContent=text;};
+          report('本人のアカウントと同期中…');
+          try{
+            const result=await syncDocs(docs,includeLocal,active,report);
+            if(!active())return;
+            if(result.changed)await list({...state,notice:result.info});
+            else report(result.info);
+          }catch{report('同期できませんでした。接続を確認して「今すぐ同期」を押してください。');}
+          finally{busy=refresh.disabled=migrate.disabled=false;}
+        }
+        const retry=()=>{if(!document.hidden)run(false);};
+        window.addEventListener('online',retry);
+        document.addEventListener('visibilitychange',retry);
+        clean.push(()=>{window.removeEventListener('online',retry);document.removeEventListener('visibilitychange',retry);});
+        if(!state.notice)run(false);
+      }
       if(missed)body.append(note(missed+'件の書類情報を開けませんでした。ほかの書類は表示できます。'));
       if(!docs.length){body.append(el('h3','乗車券やホテルの確認書を追加しましょう。'));return;}
       const search=el('input');search.type='search';search.autocomplete='off';search.placeholder='書類名・旅・区間・日付で検索';
@@ -626,17 +777,20 @@
           const meta=row(badge,el('b',(doc.date===today?'今日 ・ ':'')+(doc.date||'日付なし')));
           if(doc.size)meta.append(el('span',fileSize(doc.size),'tw-size'));
           card.append(meta,el('h3',doc.name));
+          if(cloud)card.append(note(doc.sync==='saved'?'同期済み':doc.sync==='pending'?'同期待ち':'この端末のみ'));
           if(doc.route)card.append(note(doc.route));
           const open=button('QR・原本を表示',()=>openDocument(visible,i,snapshot()),'tw-primary');
           const edit=button('編集',()=>editDocument(doc,snapshot()));
           let armed=false;
           const remove=button('削除',async()=>{
-            if(!armed){armed=true;remove.textContent='この端末から削除する';return;}
+            const synced=cloud && (doc.sync==='saved'||doc.sync==='pending');
+            if(!armed){armed=true;remove.textContent=synced?'同期先とこの端末から削除':'この端末から削除する';return;}
             remove.disabled=true;
             try{
+              if(synced)unwrap(await cloud.remove([cloudPath(doc.digest)]));
               await tx(s=>{s.delete(doc.id);s.delete('blob:'+doc.id);},true);
               if(token===version && box.open)await list(snapshot());
-            }catch{remove.disabled=false;fail();}
+            }catch{remove.disabled=false;message('削除できませんでした。接続を確認して再度お試しください。');}
           },'tw-remove');
           remove.onblur=()=>{armed=false;remove.textContent='削除';};
           card.append(row(open,edit,remove));results.append(card);
@@ -665,6 +819,7 @@
         try{
           const {id,...original}=doc;
           const data={...original,name:name.value.trim(),route:route.value.trim(),date:date.value};
+          if(original.sync)data.sync='pending';
           const meta=await encrypt(key,encoder.encode(JSON.stringify(data)),id);
           if(!box.open||version!==token)return;
           await tx(s=>{
