@@ -262,7 +262,7 @@
       const form=el('form');
       if(account) owner='a:'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(account)))).map(x=>x.toString(16).padStart(2,'0')).join('');
       else {
-        const profiles=(await getKeys()).filter(id=>id.startsWith('a:'));
+        const profiles=(await getKeys()).filter(id=>/^a:[a-f0-9]{64}$/.test(id));
         if(!profiles.length){message('この端末にはまだ保存がありません。オンラインのときに「チケット・書類」から追加してください。');return;}
         owner=profiles[0];
         if(profiles.length>1){
@@ -305,40 +305,138 @@
     };
     async function add(blob,name,initial={}){
       clear();
-      const form=el('form');
-      const [title,label]=input('書類の名前','text',name,true);
-      label.maxLength=120;
-      const [date,when]=input('利用日（任意）','date',initial.date||context.date||'');
-      const [trip,travel]=input('旅・区間（任意）','text',initial.route||context.route||'');
+      const token=version,active=()=>box.open && token===version;
+      const form=el('form'),queue=[],cards=el('div','','tw-batch');
+      const heading=el('strong'),feedback=el('div','','tw-feedback');
+      const travelDate=initial.date||context.date||'',route=initial.route||context.route||'';
+      const [commonDate,when]=input('共通の利用日（任意）','date',travelDate);
+      const [commonTrip,travel]=input('旅・区間（任意）','text',route);
       travel.maxLength=120;
-      let file;
-      if(!blob){
-        const [f,n]=input('PDF・画像（20MBまで）','file','',true);file=n;
-        file.accept='application/pdf,image/jpeg,image/png,image/webp,.pdf';
-        file.onchange=()=>{if(file.files[0]) label.value=file.files[0].name.slice(0,120);};
-        form.append(f);
+      const defaults=el('div','','tw-defaults');
+      defaults.append(commonDate,commonTrip);
+      const save=el('button','','tw-primary'),back=button('一覧に戻る',()=>list().catch(fail));
+      const action=row(save,back);action.classList.add('tw-save-row');
+      const progress=el('p','','tw-batch-status');progress.setAttribute('role','status');
+      const file=el('input');file.type='file';file.multiple=true;
+      file.accept='.pdf,.png,.jpg,.jpeg,.webp,.gif,application/pdf,image/png,image/jpeg,image/webp,image/gif';
+      const prompt=el('label','PDF・画像を選択（複数可）','tw-pick');
+      prompt.append(file);
+      heading.setAttribute('role','status');
+      const types={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp'};
+      const signature=f=>JSON.stringify([f.name,f.size,f.lastModified]);
+      let saving=false;
+      function refresh(){
+        prompt.firstChild.textContent=queue.length?'＋ 別のPDF・画像を追加（複数可）':'PDF・画像を選択（複数可）';
+        heading.textContent=queue.length?'選択中　'+queue.length+'件':'';
+        defaults.hidden=queue.length<2;
+        heading.hidden=!queue.length;cards.hidden=!queue.length;
+        save.textContent=queue.length>1?queue.length+'件をまとめて保存':'この端末に保存';
+        save.disabled=!queue.length || saving;
       }
-      const save=el('button','この端末に保存','tw-primary');
-      form.append(title,date,trip,row(save,button('一覧に戻る',()=>list().catch(fail))));
-      body.append(el('h3','チケット・確認書を追加'),form,note('この端末専用です。共有相手には送信されません。予約変更時は最新の原本に入れ替えてください。'));
-      form.onsubmit=async e=>{
-        e.preventDefault();const f=blob||file.files[0];if(!f)return;
-        if(!label.value.trim()||!f.size||f.size>20*1024*1024 || !/^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(f.type)){
-          message('20MB以内のPDFまたは画像を選び、名前を入力してください。');return;
-        }
-        const token=version;
-        save.disabled=true;message('書類と圏外用の表示機能を準備しています…');
+      function enqueue(f,filename){
+        const type=f.type && f.type!=='application/octet-stream'?f.type:types[filename.split('.').pop().toLowerCase()];
+        if(!Object.values(types).includes(type))return '未対応の形式です';
+        if(!f.size || f.size>20*1024*1024)return f.size?'20MBを超えています':'空のファイルです';
+        if(queue.some(item=>item.file===f)) return '選択済みです';
+        const [title,label]=input('書類の名前','text',filename.slice(0,120),true);
+        label.maxLength=120;
+        const [date,dateNode]=input('利用日（任意）','date',when.value);
+        const [trip,routeNode]=input('旅・区間（任意）','text',travel.value);
+        routeNode.maxLength=120;
+        const card=el('article'),error=el('p','','tw-item-error');
+        const item={file:f,type,card,label,dateNode,routeNode,error};
+        const remove=button('除外',()=>{
+          if(saving)return;
+          queue.splice(queue.indexOf(item),1);card.remove();refresh();
+        });
+        const line=row(el('b',filename),remove);
+        line.classList.add('tw-item-head');
+        const details=el('div','','tw-doc-fields');
+        details.append(date,trip);card.append(line,title,details,error);
+        cards.append(card);queue.push(item);
+        return '';
+      }
+      // Common values follow the user until a document gets its own override.
+      for(const [node,prop] of [[when,'dateNode'],[travel,'routeNode']]){
+        let previous=node.value;
+        node.oninput=()=>{
+          for(const item of queue) if(item[prop].value===previous) item[prop].value=node.value;
+          previous=node.value;
+        };
+      }
+      file.onchange=async()=>{
+        if(saving)return;
+        const chosen=Array.from(file.files);file.value='';
+        if(!chosen.length)return;
+        feedback.replaceChildren();
+        file.disabled=true;form.inert=true;
         try{
-          const id=owner+':doc:'+crypto.randomUUID();
-          const data={name:label.value.trim(),route:travel.value.trim(),date:when.value,type:f.type,created:Date.now()};
-          const meta=await encrypt(key,encoder.encode(JSON.stringify(data)),id);
-          const content=await encrypt(key,await f.arrayBuffer(),id+':file');
-          const ready=await cacheViewer();
-          if(!box.open || token!==version)return;
-          await tx(s=>{s.add(meta,id);s.add(content,'blob:'+id);},true);
-          await list();
-          message(ready?'保存しました。圏外でも「チケット・書類」から開けます。':'書類は保存しましたが、圏外表示の準備が未完了です。「圏外表示を確認」を押してください。');
-        }catch{save.disabled=false;fail();}
+          for(const f of chosen){
+            let issue='';
+            try{
+              // Different tickets often have the same filename. Only skip identical content.
+              const matches=queue.filter(item=>signature(item.file)===signature(f));
+              if(matches.length){
+                const keyOf=async file=>new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())).join('.');
+                const digest=await keyOf(f);
+                for(const item of matches){
+                  item.digest ||= await keyOf(item.file);
+                  if(item.digest===digest){issue='同じファイルを選択済みです';break;}
+                }
+              }
+              if(!active())return;
+              if(!issue) issue=enqueue(f,f.name);
+            }catch{issue='読み込めませんでした';}
+            if(issue)feedback.append(note(f.name+'：'+issue));
+          }
+        }finally{file.disabled=false;form.inert=false;refresh();}
+      };
+      if(blob){
+        const issue=enqueue(blob,name);
+        if(issue)feedback.append(note(name+'：'+issue));
+      }else form.append(prompt,note('1ファイル20MBまで。あとから別のファイルも追加できます。'));
+      form.append(feedback,heading,defaults,cards,progress,action);
+      body.append(el('h3','チケット・確認書を追加'),form,note('書類ごとに名前や利用日を変更できます。保存先はこの端末だけで、共有相手には送信されません。'));
+      refresh();
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(saving || !queue.length || !active())return;
+        const invalid=queue.find(item=>!item.label.value.trim());
+        if(invalid){invalid.error.textContent='名前を入力してください。';invalid.label.focus();return;}
+        const batch=queue.slice();
+        saving=true;form.inert=true;save.disabled=true;message('');
+        let count=0;
+        const prepared=cacheViewer();
+        try{
+          for(const [i,item] of batch.entries()){
+            if(!active())return;
+            progress.textContent='保存中　'+(i+1)+' / '+batch.length+'件';
+            item.error.textContent='';
+            try{
+              const id=owner+':doc:'+crypto.randomUUID();
+              const data={name:item.label.value.trim(),route:item.routeNode.value.trim(),date:item.dateNode.value,type:item.type,created:Date.now()};
+              const meta=await encrypt(key,encoder.encode(JSON.stringify(data)),id);
+              const content=await encrypt(key,await item.file.arrayBuffer(),id+':file');
+              if(!active())return;
+              await tx(s=>{s.add(meta,id);s.add(content,'blob:'+id);},true);
+              count++;item.card.remove();queue.splice(queue.indexOf(item),1);
+            }catch(err){
+              item.error.textContent=err?.name==='QuotaExceededError'?'空き容量が不足しています。':'保存できませんでした。再度お試しください。';
+            }
+          }
+          progress.textContent='圏外表示の準備を確認しています…';
+          const ready=await prepared;
+          if(!active())return;
+          const result=count+'件を保存しました。'+(ready?'':'圏外表示の準備が未完了です。一覧から「圏外表示を確認」を押してください。');
+          if(queue.length){
+            message(result+'未保存の'+queue.length+'件だけ残しています。');
+            box.scrollTop=0;
+          }else{
+            await list();
+            if(box.open) message(result+(ready?'圏外でも開けます。':''));
+          }
+        }catch{fail();}
+        finally{saving=false;form.inert=false;progress.textContent='';refresh();}
       };
     }
     async function list(){
@@ -349,7 +447,7 @@
       const today=day();
       function rank(d){return d===today?0:d>today?1:!d?2:3;}
       docs.sort((a,b)=>rank(a.date)-rank(b.date)||(a.date<b.date?-1:a.date>b.date?1:0)*(rank(a.date)===3?-1:1)||b.created-a.created);
-      const controls=row(button('＋ PDF・画像を追加',()=>add(null,'').catch(fail),'tw-primary'),
+      const controls=row(button('＋ PDF・画像を追加（複数可）',()=>add(null,'').catch(fail),'tw-primary'),
         button('圏外表示を確認',async()=>{
           message('準備状況を確認中…');
           message(await cacheViewer()?'圏外表示の準備ができました。':'未完了です。通信できる場所で再度お試しください。');

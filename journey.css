@@ -48,3 +48,15 @@ body:has(.jh-dialog[open]){overflow:hidden}
   .jh-dialog{width:96vw;max-width:96vw}
   .jh-body{padding-bottom:max(16px,env(safe-area-inset-bottom))}
 }
+
+.jh-source{padding:12px;border:1px solid var(--line);border-radius:12px;min-width:0;overflow-wrap:anywhere}
+.jh-source b{flex:1;min-width:0}
+.jh-source .jh-error:empty{display:none}
+.jh-source textarea{box-sizing:border-box;width:100%;max-width:100%;margin-top:8px;padding:10px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;font:400 16px/1.5 var(--body)}
+.jh-filename{color:var(--muted);overflow-wrap:anywhere}
+.jh-body .jh-stack[hidden]{display:none}
+
+.jh-body .jh-file-picker{position:relative;display:flex;align-items:center;justify-content:center;text-align:center;padding:11px;min-height:48px;font-size:14px;border:1px dashed var(--teal);border-radius:10px;background:var(--bg);color:var(--accent)}
+.jh-field.jh-file-picker input{position:absolute;inset:0;opacity:0;cursor:pointer;height:100%;margin:0}
+.jh-file-picker:focus-within{outline:3px solid var(--teal);outline-offset:3px}
+.jh-file-picker:has(input:disabled){opacity:.6}

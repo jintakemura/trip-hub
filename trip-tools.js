@@ -77,24 +77,61 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
     const status=el('p',{role:'alert',class:'jh-error',hidden:'hidden'});
     const message=text=>{status.hidden=!text;status.textContent=text;if(text) status.scrollIntoView({block:'nearest'});};
     const area=el('textarea',{rows:6,maxlength:'300000',placeholder:examples.stay,autocomplete:'off',spellcheck:'false'});
-    const file=el('input',{type:'file',accept:'.ics,.txt,.pdf,text/calendar,text/plain,application/pdf'});
+    const file=el('input',{type:'file',multiple:'multiple',accept:'.ics,.txt,.pdf,text/calendar,text/plain,application/pdf'});
     const review=E('div','jh-stack');
     const input=E('div','jh-stack');
     const period=hint('');
     const updatePeriod=()=>{const t=current();period.textContent='対象期間　'+t.start+' 〜 '+t.end;message('');};
     picker.addEventListener('change',updatePeriod);updatePeriod();
+    const filePicker=field('ファイルを選択（複数可：PDF / .ics / .txt）',file);
+    filePicker.classList.add('jh-file-picker');
+    const fileList=E('div','jh-stack');
+    const fileStatus=el('p',{class:'jh-note',role:'status'});
+    const sources=[];
+    let reading=false,skipped=[];
+    const refreshFiles=()=>{
+      filePicker.firstElementChild.textContent=sources.length?'＋ ファイルを追加（複数可：PDF / .ics / .txt）':'ファイルを選択（複数可：PDF / .ics / .txt）';
+      fileStatus.textContent=sources.length?'選択中 '+sources.length+'件。ファイルごとに内容を確認・修正できます。':'';
+      fileList.hidden=!sources.length;fileStatus.hidden=!sources.length;
+    };
+    refreshFiles();
     file.addEventListener('change',async()=>{
-      const f=file.files[0];if(!f)return;
+      const files=Array.from(file.files);file.value='';
+      if(!files.length||reading)return;
+      reading=true;read.disabled=file.disabled=true;manual.disabled=true;
+      message('');fileStatus.hidden=false;
       try{
-        const pdf=f.type==='application/pdf' || /\.pdf$/i.test(f.name);
-        read.disabled=file.disabled=true;area.value='';message('');
-        if(f.size>(pdf?20*1024*1024:300000)) {message('PDFは20MB、.ics・.txtは300KB以内で選択してください。');return;}
-        area.value=pdf ? await window.TripWallet.reservationText(f) : await f.text();
-        if(!area.value.trim()) message('文字を取得できませんでした。原本は「チケット・書類」に保管できます。予約は手入力してください。');
-      }catch{message('読み取れませんでした。文字入りPDF、.ics、UTF-8の .txt をお試しください。');}
-      finally{read.disabled=file.disabled=false;file.value='';}
+        for(const [i,f] of files.entries()){
+          if(!box.open)return;
+          fileStatus.textContent='読み込み中　'+(i+1)+' / '+files.length+'件';
+          const pdf=f.type==='application/pdf' || /\.pdf$/i.test(f.name);
+          const raw=el('textarea',{rows:4,maxlength:'300000',autocomplete:'off',spellcheck:'false','aria-label':f.name+' の読み取り内容'});
+          const error=el('p',{class:'jh-error',role:'status'});
+          const details=el('details',{class:'jh-guide'},[E('summary','','読み取り内容を確認・修正'),raw]);
+          const entry={name:f.name,raw,error,details};
+          const remove=btn('除外',()=>{
+            sources.splice(sources.indexOf(entry),1);card.remove();refreshFiles();message('');
+          },'ghost');
+          const card=el('div',{class:'jh-source'},[row(E('b','',f.name),remove),error,details]);
+          try{
+            if(!pdf && !/\.(ics|txt)$/i.test(f.name) && !['text/plain','text/calendar'].includes(f.type)) {
+              error.textContent='PDF・.ics・.txt を選んでください。';
+            }else if(f.size>(pdf?20*1024*1024:300000)){
+              error.textContent=pdf?'PDFは20MB以内で選択してください。':'300KB以内のファイルを選択してください。';
+            }else{
+              raw.value=pdf ? await window.TripWallet.reservationText(f) : await f.text();
+              if(!raw.value.trim()) error.textContent='文字がありません。原本は「チケット・書類」に保存できます。';
+              else if(sources.some(x=>x.name===f.name && x.raw.value===raw.value)){
+                raw.value='';error.textContent='選択済みのファイルと内容が重複しています。';
+              }
+            }
+          }catch{error.textContent='読み取れません。ほかのファイルは続けて確認できます。';}
+          if(!box.open)return;
+          raw.addEventListener('input',()=>{error.textContent='';});
+          sources.push(entry);fileList.append(card);fileList.hidden=false;
+        }
+      }finally{reading=false;read.disabled=file.disabled=manual.disabled=false;refreshFiles();}
     });
-
     let items=[],busy=false;
     const saveBtn=btn('確認して追加',async()=>{
       if(busy || !items.length || !canEdit()) return;
@@ -121,8 +158,10 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
       saveBtn.hidden=!items.length;
       if(!items.length) return;
       review.append(hint('取り込み候補 '+items.length+'件。旅程に追加すると、共有中の相手にも予定が表示されます。予約番号・暗証番号は入力しないでください。'));
+      if(skipped.length) review.append(E('p','jh-error','取り込み対象外：'+skipped.join('、')+'。必要な場合は「入力に戻る」で内容を修正してください。'));
       items.forEach((r,i)=>{
         const group=el('fieldset',{class:'jh-card'},[E('legend','','予約 '+(i+1))]);
+        if(r.sourceLabel)group.append(E('small','jh-filename',r.sourceLabel));
         const kind=select(types,r.kind);
         const fields=E('div','jh-grid');
         group.append(row(field('種類',kind),btn('除外',()=>{items.splice(i,1);message('');draw();},'ghost')),fields);
@@ -159,16 +198,38 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
         items.push({kind:'stay'});draw();review.lastChild.scrollIntoView({block:'nearest'});
       })));
     }
+    const manual=btn('手入力で追加',()=>{items=[{kind:'stay'}];skipped=[];message('');draw();});
     const read=btn('内容を読み取る',()=>{
-      try{items=J.parse(area.value);message('');draw();}catch(e){message(e.message);}
+      if(reading)return;
+      const batch=[];
+      skipped=[];
+      const parseSource=(value,name,error)=>{
+        if(!value.trim()){
+          if(name) skipped.push(name);
+          return;
+        }
+        try{
+          const parsed=J.parse(value);
+          if(error)error.textContent='';
+          for(const item of parsed) batch.push({...item,sourceLabel:name});
+        }catch(e){
+          skipped.push(name||'貼り付けた内容');
+          if(error)error.textContent=e.message;
+        }
+      };
+      parseSource(area.value,'');
+      for(const source of sources) parseSource(source.raw.value,source.name,source.error);
+      if(!batch.length){message('予約を特定できませんでした。記入例を参考に内容を修正するか、手入力してください。');return;}
+      if(batch.length>30){message('予約候補が'+batch.length+'件あります。ファイルを分けて一度に30件以内で追加してください。');return;}
+      items=batch;message('');draw();box.scrollTop=0;
     },'primary');
     const guide=el('details',{class:'jh-guide'},[E('summary','','記入例・読み取れる項目を見る'),
       hint('1件ごとに「---」だけの行で区切ります。年を含む日付と、時刻・場所を別々の項目にします。'),
       E('pre','',Object.values(examples).join('\n---\n'))]);
     input.append(hint('予約サイトや航空会社の確認メールから、旅程に必要な部分を貼り付けてください。Booking.com・Trip.com・Agoda・Expedia・楽天トラベルなど、予約先を問わず使えます。'),
-      field('予約内容（日本語・英語）',area),guide,field('またはファイルを選択（PDF / .ics / .txt）',file),
+      field('予約内容（日本語・英語）',area),guide,filePicker,fileStatus,fileList,
       hint('文字入りPDFも端末内で読み取ります。予約サイトとは自動同期しません。書式によっては手入力が必要です。原文やファイルは保存されません。'),
-      row(read,btn('手入力で追加',()=>{items=[{kind:'stay'}];message('');draw();})));
+      row(read,manual));
     body.append(field('追加する旅',picker),period,input,review,status,saveBtn);
     draw();
   }
