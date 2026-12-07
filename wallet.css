@@ -50,3 +50,49 @@ body:has(.tw-wallet[open]){overflow:hidden}
 .tw-save-row button:first-child{flex:1 1 auto}
 .tw-wallet .tw-batch-status{font-weight:700;color:#075b57}
 @media(max-width:460px){.tw-wallet form:has(.tw-batch){padding:10px}.tw-save-row button{flex:auto;padding-inline:8px}.tw-wallet .tw-pick input{font-size:14px}}
+
+/* Saved tickets and the original-file preview share the same controls offline. */
+.tw-wallet .tw-pick.is-dragging{background:#d3f3ed;outline:3px solid #11776e;outline-offset:2px}
+.tw-wallet .tw-pick input{max-width:100%}
+.tw-wallet :is(input,button,a,select):focus-visible{outline:3px solid #188a85;outline-offset:3px}
+.tw-wallet :is(input,button,article){scroll-margin-block:85px}
+.tw-wallet :is(.tw-body,.tw-preview,.tw-results,form,article){grid-template-columns:minmax(0,1fr)}
+.tw-preview,.tw-results{display:grid;gap:12px;min-width:0}
+.tw-preview>button{justify-self:start}
+.tw-wallet .tw-doc{gap:8px;box-shadow:0 2px 4px #132e4206}
+.tw-doc h3{overflow-wrap:anywhere;line-height:1.45}
+.tw-doc .tw-note{font-size:14px}
+.tw-doc .tw-row:first-child{color:#25595c;font-size:13px}
+.tw-doc .tw-row:last-child{margin-top:4px}
+.tw-wallet .tw-kind{background:#e2f4f0;color:#11605d;letter-spacing:.04em;border-radius:5px;padding:2px 7px;font-size:12px;font-weight:700}
+.tw-doc .tw-size,.tw-total{margin-left:auto;color:#506374;font-size:13px;font-variant-numeric:tabular-nums}
+.tw-wallet .tw-filters button{min-height:40px;padding:7px 13px;border-radius:20px}
+.tw-wallet .tw-filters button[aria-pressed=true]{border-color:#194161;background:#194161;color:#fff}
+.tw-wallet .tw-remove{color:#9c3e2f;border-color:#e3ccc7;margin-left:auto}
+.tw-wallet .tw-actions button:first-child{flex:auto}
+.tw-wallet .tw-navigation{justify-content:space-between}
+.tw-wallet .tw-navigation b,.tw-page-nav b{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tw-wallet .tw-navigation .tw-row,.tw-page-nav{justify-content:space-between}
+.tw-wallet .tw-page-nav{flex:1 0 100%}
+.tw-wallet .tw-present-action button{width:100%}
+.tw-wallet .tw-full{overflow:auto;overscroll-behavior:contain;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+.tw-full .tw-present{min-height:0;width:100%;flex:1;display:flex;align-items:center;justify-content:center}
+.tw-full .tw-present canvas{width:100%;height:100%;max-height:none;object-fit:contain}
+.tw-wallet .tw-full .tw-row{justify-content:center}
+.tw-wallet .tw-save-row{padding-bottom:max(8px,env(safe-area-inset-bottom));flex-wrap:wrap}
+.tw-wallet .tw-batch .tw-item-head button{min-height:42px}
+.tw-wallet .tw-item-head b{flex-basis:160px}
+.tw-wallet .tw-feedback p{overflow-wrap:anywhere}
+.tw-wallet .tw-batch-status{position:sticky;bottom:74px;z-index:1;background:#fff}
+.tw-wallet .tw-feedback{max-height:28dvh;overflow:auto}
+@media(max-width:490px){
+  .tw-wallet .tw-navigation .tw-row,.tw-wallet .tw-item-head b{flex-basis:100%}
+  .tw-wallet .tw-doc .tw-row:last-child button,.tw-wallet .tw-full button,.tw-wallet .tw-view-controls button,.tw-wallet .tw-navigation button{padding-inline:9px;font-size:13px}
+  .tw-wallet .tw-doc .tw-row:last-child button:first-child{flex:auto}
+  .tw-wallet .tw-batch .tw-item-head button{flex:1}
+  .tw-wallet .tw-filters button{padding-inline:11px;font-size:13px}
+  .tw-wallet .tw-header{padding:9px 12px}
+  .tw-wallet .tw-header h2{font-size:18px}
+  .tw-wallet .tw-body{padding-bottom:max(16px,env(safe-area-inset-bottom))}
+  .tw-wallet :is(.tw-actions,.tw-doc) button{max-width:100%}
+}

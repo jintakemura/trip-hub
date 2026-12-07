@@ -1,6 +1,6 @@
 /* Trip HUB | trip preparation, strictly client-side parsing and export. */
 'use strict';
-window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
+window.tripTools = function({el,geo,canEdit,getTrip,save,open,all,walletAccount=()=>""}) {
   const J=window.TripJourney;
   const E=(tag,klass,text)=>el(tag,{class:klass,text});
   const btn=(label,fn,c='')=>el('button',{type:'button',class:c,text:label,onclick:fn});
@@ -71,6 +71,7 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
   function importBookings(trip){
     if(!canEdit()) return;
     const {box,body,close}=dialog('予約を取り込む');
+    const session=new AbortController();
     const choices=all().filter(x=>J.dateOK(x.start)&&J.dateOK(x.end)).sort((a,b)=>b.start.localeCompare(a.start));
     const picker=select(choices.map(x=>[x._id,x.start+' ｜ '+(x.title||x.place)]),trip._id);
     const current=()=>choices.find(x=>x._id===picker.value);
@@ -83,22 +84,58 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
     const period=hint('');
     const updatePeriod=()=>{const t=current();period.textContent='対象期間　'+t.start+' 〜 '+t.end;message('');};
     picker.addEventListener('change',updatePeriod);updatePeriod();
-    const filePicker=field('ファイルを選択（複数可：PDF / .ics / .txt）',file);
+    const filePicker=field('PDF・カレンダー・テキストを選択（複数可）',file);
     filePicker.classList.add('jh-file-picker');
     const fileList=E('div','jh-stack');
     const fileStatus=el('p',{class:'jh-note',role:'status'});
     const sources=[];
-    let reading=false,skipped=[];
+    let reading=false,skipped=[],serial=0,items=[],busy=false;
+    const selectedPDFs=()=>sources.filter(s=>s.pdf && !s.stored);
+    const storePDF=btn('原本を保管',()=>{
+      const account=walletAccount();
+      if(!account||reading||busy)return;
+      const t=current();
+      const originals=selectedPDFs().map(s=>{
+        let candidates=items.filter(r=>r.sourceId===(s.sameAs||s.id));
+        if(!items.length && s.raw.value.trim()){
+          try{candidates=J.parse(s.raw.value);}catch{/* Image-only confirmations can still be stored. */}
+        }
+        const dates=[...new Set(candidates.map(r=>r.date))];
+        const date=dates.length===1&&J.dateOK(dates[0])&&dates[0]>=t.start&&dates[0]<=t.end?dates[0]:'';
+        return {file:s.pdf,name:s.name,date};
+      });
+      if(!originals.length)return;
+      window.TripWallet.open({account,context:{route:t.title||t.place||''},originals,onStored:f=>{
+        if(!box.open)return;
+        for(const s of sources)if(s.pdf===f)s.stored=true;
+        refreshFiles();
+      }});
+    },'jh-store');
+    const storeInfo=hint('');
+    const archive=el('aside',{class:'jh-archive'},[storeInfo,storePDF]);
     const refreshFiles=()=>{
-      filePicker.firstElementChild.textContent=sources.length?'＋ ファイルを追加（複数可：PDF / .ics / .txt）':'ファイルを選択（複数可：PDF / .ics / .txt）';
-      fileStatus.textContent=sources.length?'選択中 '+sources.length+'件。ファイルごとに内容を確認・修正できます。':'';
+      filePicker.firstElementChild.textContent=sources.length?'＋ ファイルを追加（複数可）':'PDF・カレンダー・テキストを選択（複数可）';
+      const distinct=new Map();
+      for(const s of sources){
+        const value=s.raw.value.trim();
+        s.sameAs=value && distinct.get(value);
+        if(value && !s.sameAs)distinct.set(value,s.id);
+        s.duplicate.hidden=!s.sameAs;
+      }
+      const n=distinct.size;
+      const remaining=selectedPDFs().length,saved=sources.filter(s=>s.stored).length;
+      fileStatus.textContent=sources.length?'選択中 '+sources.length+'件　・　重複を除いた予約文 '+n+'件':'';
       fileList.hidden=!sources.length;fileStatus.hidden=!sources.length;
+      archive.hidden=!walletAccount() || (!remaining && !saved);
+      storePDF.disabled=reading||busy;storePDF.hidden=!remaining;
+      storePDF.textContent='PDF原本 '+remaining+'件を保管庫へ';
+      storeInfo.textContent=(saved?'この端末に保存済み '+saved+'件。':'')+(remaining?
+        'QRを旅先で開くには、旅程に追加する前に原本を保存してください。文字を読めないPDFも選べます。':'「チケット・書類」から開けます。');
     };
     refreshFiles();
-    file.addEventListener('change',async()=>{
-      const files=Array.from(file.files);file.value='';
-      if(!files.length||reading)return;
-      reading=true;read.disabled=file.disabled=true;manual.disabled=true;
+    window.TripWallet.bindFiles(filePicker,file,async files=>{
+      if(!files.length||reading||busy)return;
+      reading=true;read.disabled=file.disabled=manual.disabled=storePDF.disabled=true;
       message('');fileStatus.hidden=false;
       try{
         for(const [i,f] of files.entries()){
@@ -108,31 +145,43 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
           const raw=el('textarea',{rows:4,maxlength:'300000',autocomplete:'off',spellcheck:'false','aria-label':f.name+' の読み取り内容'});
           const error=el('p',{class:'jh-error',role:'status'});
           const details=el('details',{class:'jh-guide'},[E('summary','','読み取り内容を確認・修正'),raw]);
-          const entry={name:f.name,raw,error,details};
+          const duplicate=hint('同じ予約文は一度だけ旅程に追加します。');
+          duplicate.hidden=true;
+          const entry={id:++serial,name:f.name,raw,error,duplicate,pdf:null,stored:false};
           const remove=btn('除外',()=>{
             sources.splice(sources.indexOf(entry),1);card.remove();refreshFiles();message('');
           },'ghost');
-          const card=el('div',{class:'jh-source'},[row(E('b','',f.name),remove),error,details]);
+          const card=el('div',{class:'jh-source'},[row(E('b','',f.name),remove),error,duplicate,details]);
           try{
             if(!pdf && !/\.(ics|txt)$/i.test(f.name) && !['text/plain','text/calendar'].includes(f.type)) {
               error.textContent='PDF・.ics・.txt を選んでください。';
+            }else if(!f.size){
+              error.textContent='空のファイルです。';
             }else if(f.size>(pdf?20*1024*1024:300000)){
               error.textContent=pdf?'PDFは20MB以内で選択してください。':'300KB以内のファイルを選択してください。';
             }else{
-              raw.value=pdf ? await window.TripWallet.reservationText(f) : await f.text();
-              if(!raw.value.trim()) error.textContent='文字がありません。原本は「チケット・書類」に保存できます。';
-              else if(sources.some(x=>x.name===f.name && x.raw.value===raw.value)){
-                raw.value='';error.textContent='選択済みのファイルと内容が重複しています。';
+              if(pdf){
+                const {type,digest}=await window.TripWallet.inspectFile(f,f.name);
+                if(type!=='application/pdf')throw Error();
+                if(sources.some(s=>s.digest===digest)){
+                  error.textContent='同じPDFを選択済みです。';
+                }else{
+                  entry.pdf=f;entry.digest=digest;
+                  duplicate.textContent='同じ予約文は一度だけ旅程に追加します。異なるPDF原本はそれぞれ保管できます。';
+                  raw.value=await window.TripWallet.reservationText(f);
+                }
+              }else raw.value=await f.text();
+              if(!error.textContent){
+                if(!raw.value.trim())error.textContent=entry.pdf?'文字のないPDFです。QRや画像は原本のまま保管できます。':'読み取れる文字がありません。';
               }
             }
-          }catch{error.textContent='読み取れません。ほかのファイルは続けて確認できます。';}
+          }catch{error.textContent=entry.pdf?'文字を読み取れません。原本は保管できます。':'読み取れません。ほかのファイルは続けて確認できます。';}
           if(!box.open)return;
-          raw.addEventListener('input',()=>{error.textContent='';});
+          raw.addEventListener('input',()=>{error.textContent='';refreshFiles();});
           sources.push(entry);fileList.append(card);fileList.hidden=false;
         }
       }finally{reading=false;read.disabled=file.disabled=manual.disabled=false;refreshFiles();}
     });
-    let items=[],busy=false;
     const saveBtn=btn('確認して追加',async()=>{
       if(busy || !items.length || !canEdit()) return;
       const t=current();
@@ -140,15 +189,22 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
       if(!latest){message('旅程を取得し直してからお試しください。');return;}
       try {
         J.merge(latest,items);
-        busy=true;saveBtn.disabled=close.disabled=picker.disabled=true;saveBtn.textContent='保存中…';
+        busy=true;saveBtn.disabled=storePDF.disabled=close.disabled=picker.disabled=true;saveBtn.textContent='保存中…';
         review.inert=true;
         const saved=await save(latest,cur=>J.merge(cur,items));
         area.value='';box.close();open(saved);
       } catch(e) {
+        const index=Number(e.message?.match(/^(\d+)件目/)?.[1])-1;
+        const invalid=review.querySelectorAll('.jh-card')[index];
+        if(!busy && invalid){
+          const issue=invalid.querySelector('.jh-item-error');
+          issue.textContent=e.message+' 修正するか、この候補を除外してください。';
+          issue.hidden=false;issue.scrollIntoView({block:'center'});return;
+        }
         message(e.journeyConflict?'旅程が更新されました。再読み込みしてから予約を確認してください。':
           busy?'保存できませんでした。通信状態と旅程の編集権限を確認してください。':e.message);
       } finally {
-        busy=false;review.inert=false;saveBtn.disabled=close.disabled=picker.disabled=false;saveBtn.textContent='確認して追加';
+        busy=false;review.inert=false;saveBtn.disabled=close.disabled=picker.disabled=false;refreshFiles();saveBtn.textContent='確認して追加';
       }
     },'primary');
     box.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
@@ -156,12 +212,15 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
       input.hidden=items.length>0;
       review.replaceChildren();
       saveBtn.hidden=!items.length;
-      if(!items.length) return;
+      if(!items.length)return;
       review.append(hint('取り込み候補 '+items.length+'件。旅程に追加すると、共有中の相手にも予定が表示されます。予約番号・暗証番号は入力しないでください。'));
       if(skipped.length) review.append(E('p','jh-error','取り込み対象外：'+skipped.join('、')+'。必要な場合は「入力に戻る」で内容を修正してください。'));
       items.forEach((r,i)=>{
         const group=el('fieldset',{class:'jh-card'},[E('legend','','予約 '+(i+1))]);
         if(r.sourceLabel)group.append(E('small','jh-filename',r.sourceLabel));
+        const error=el('p',{class:'jh-error jh-item-error',role:'alert',hidden:'hidden'});
+        group.append(error);
+        group.addEventListener('input',()=>{error.hidden=true;});
         const kind=select(types,r.kind);
         const fields=E('div','jh-grid');
         group.append(row(field('種類',kind),btn('除外',()=>{items.splice(i,1);message('');draw();},'ghost')),fields);
@@ -203,7 +262,7 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
       if(reading)return;
       const batch=[];
       skipped=[];
-      const parseSource=(value,name,error)=>{
+      const parseSource=(value,name,error,sourceId)=>{
         if(!value.trim()){
           if(name) skipped.push(name);
           return;
@@ -211,26 +270,31 @@ window.tripTools = function({el,geo,canEdit,getTrip,save,open,all}) {
         try{
           const parsed=J.parse(value);
           if(error)error.textContent='';
-          for(const item of parsed) batch.push({...item,sourceLabel:name});
+          for(const item of parsed) batch.push({...item,sourceLabel:name,sourceId});
         }catch(e){
           skipped.push(name||'貼り付けた内容');
           if(error)error.textContent=e.message;
         }
       };
       parseSource(area.value,'');
-      for(const source of sources) parseSource(source.raw.value,source.name,source.error);
-      if(!batch.length){message('予約を特定できませんでした。記入例を参考に内容を修正するか、手入力してください。');return;}
+      for(const source of sources) if(!source.sameAs)parseSource(source.raw.value,source.name,source.error,source.id);
+      if(!batch.length){message('予約を特定できませんでした。記入例を確認するか、手入力してください。');if(!sources.length){paste.open=true;area.focus();}return;}
       if(batch.length>30){message('予約候補が'+batch.length+'件あります。ファイルを分けて一度に30件以内で追加してください。');return;}
       items=batch;message('');draw();box.scrollTop=0;
     },'primary');
     const guide=el('details',{class:'jh-guide'},[E('summary','','記入例・読み取れる項目を見る'),
       hint('1件ごとに「---」だけの行で区切ります。年を含む日付と、時刻・場所を別々の項目にします。'),
       E('pre','',Object.values(examples).join('\n---\n'))]);
-    input.append(hint('予約サイトや航空会社の確認メールから、旅程に必要な部分を貼り付けてください。Booking.com・Trip.com・Agoda・Expedia・楽天トラベルなど、予約先を問わず使えます。'),
-      field('予約内容（日本語・英語）',area),guide,filePicker,fileStatus,fileList,
-      hint('文字入りPDFも端末内で読み取ります。予約サイトとは自動同期しません。書式によっては手入力が必要です。原文やファイルは保存されません。'),
-      row(read,manual));
-    body.append(field('追加する旅',picker),period,input,review,status,saveBtn);
+    const paste=el('details',{class:'jh-guide jh-paste'},[E('summary','','予約メールを貼り付ける・記入例を見る'),
+      hint('Booking.com・Trip.com・Agoda・Expedia・楽天トラベルなどの予約確認メールから、旅程に必要な部分だけを貼り付けてください。'),
+      field('予約内容（日本語・英語）',area),guide]);
+    input.append(filePicker,hint('ドラッグ＆ドロップにも対応。PDFは各20MB、.ics・.txtは各300KBまで。'),
+      fileStatus,fileList,paste,hint('文字の読み取りはこの端末内で行います。予約サイトとの自動同期や原本の自動保存は行いません。'),
+      el('div',{class:'jh-row jh-read-actions'},[read,manual]));
+    body.append(field('追加する旅',picker),period,archive,input,review,status,saveBtn);
+    box.addEventListener('close',()=>{sources.length=0;area.value='';},{once:true});
+    window.addEventListener('trip-wallet-lock',()=>box.close(),{once:true,signal:session.signal});
+    box.addEventListener('close',()=>session.abort(),{once:true});
     draw();
   }
 

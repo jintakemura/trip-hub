@@ -6,9 +6,10 @@
     new Date(d).toISOString().slice(0,10) === d;
   const shift = (d,n) => new Date(Date.parse(d)+n*dayMs).toISOString().slice(0,10);
   const mins = t => /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(t) ? Number(t.split(':')[0])*60 + Number(t.slice(-2)) : null;
-  const air = l => /飛行機|航空|エア|ライアン|ペガサス|flight|airline/i.test(l.mode||'') || /^[A-Z0-9]{2}\s*\d{1,4}$/i.test(l.number||'');
+  const air = l => /飛行機|航空|エア|ライアン|ペガサス|flight|airline/i.test(l.mode||'') ||
+    (!/鉄道|列車|電車|新幹線|バス|船|train|rail|bus|ferry/i.test(l.mode||'') && /^[A-Z0-9]{2}\s*\d{1,4}$/i.test(l.number||''));
   const hubs = [
-    ['Asia/Tokyo','日本','NRT HND KIX ITM NGO FUK CTS OKA TYO OSA 東京 大阪 関空 羽田 成田'],
+    ['Asia/Tokyo','日本','NRT HND KIX ITM NGO FUK CTS OKA TYO OSA TOKYO KYOTO OSAKA SHIN-OSAKA NAGOYA FUKUOKA 東京 大阪 新大阪 京都 名古屋 博多 関空 羽田 成田'],
     ['Asia/Seoul','韓国','ICN GMP PUS ソウル 仁川'], ['Asia/Taipei','台湾','TPE TSA KHH 台北'],
     ['Asia/Shanghai','中国','PVG SHA BJS PEK CAN PKX 上海 北京'],['Asia/Hong_Kong','香港','HKG 香港'],
     ['Asia/Singapore','シンガポール','SIN シンガポール'],['Asia/Bangkok','タイ','BKK DMK HKT バンコク'],
@@ -16,9 +17,9 @@
     ['Asia/Ho_Chi_Minh','ベトナム','HAN SGN DAD ハノイ ホーチミン'],['Asia/Jakarta','ジャカルタ','CGK ジャカルタ'],
     ['Asia/Makassar','バリ','DPS バリ'],['Asia/Kolkata','インド','BOM DEL デリー'],
     ['Asia/Dubai','ドバイ','DXB AUH ドバイ'],['Asia/Qatar','ドーハ','DOH ドーハ'],
-    ['Europe/Istanbul','イスタンブール','IST SAW イスタンブール'],['Europe/London','英国','LHR LGW STN LON ロンドン'],
-    ['Europe/Paris','フランス','CDG ORY PAR パリ'],['Europe/Berlin','ドイツ','BER FRA MUC ベルリン フランクフルト'],
-    ['Europe/Zurich','スイス','ZRH GVA チューリヒ'],['Europe/Madrid','スペイン本土','MAD BCN マドリード バルセロナ'],
+    ['Europe/Istanbul','イスタンブール','IST SAW イスタンブール'],['Europe/London','英国','LHR LGW STN LON LONDON ロンドン'],
+    ['Europe/Paris','フランス','CDG ORY PAR PARIS パリ'],['Europe/Berlin','ドイツ','BER FRA MUC ベルリン フランクフルト'],
+    ['Europe/Zurich','スイス','ZRH GVA チューリヒ'],['Europe/Madrid','スペイン本土','MAD BCN MADRID BARCELONA MALAGA MÁLAGA SEVILLA マドリード バルセロナ マラガ セビリア'],
     ['Europe/Lisbon','ポルトガル本土','LIS OPO リスボン ポルト'],['Europe/Rome','イタリア','FCO MXP ローマ ミラノ'],
     ['Europe/Amsterdam','オランダ','AMS アムステルダム'],['Europe/Helsinki','フィンランド','HEL ヘルシンキ'],
     ['America/New_York','米国東部','JFK EWR LGA NYC BOS MIA ニューヨーク'],['America/Chicago','米国中部','ORD DFW シカゴ'],
@@ -30,7 +31,8 @@
   const ports = new Map(hubs.flatMap(([zone,,codes])=>codes.split(' ').map(s=>[s,zone])));
   function infer(s) {
     const label=String(s||'').trim().toUpperCase();
-    return ports.get(label) || ports.get((label.match(/(?:^|[\s(（])([A-Z]{3})(?:[\s)）]|$)/)||[])[1]) || '';
+    return ports.get(label) || ports.get(label.replace(/(?:駅|\s+STATION)$/u,'')) ||
+      ports.get((label.match(/(?:^|[\s(（])([A-Z]{3})(?:[\s)）]|$)/)||[])[1]) || '';
   }
   const formatters = new Map();
   function wall(ms,zone) {
@@ -144,7 +146,7 @@
     const to=safeLabel(value('到着地|到着空港|到着駅|行き先|to|destination')||route[2]);
     const date=readDate(value('出発日|搭乗日|乗車日|departure date|date|日付|参加日|利用日')||departure);
     if(departure||arrival||from||to||number) {
-      const train=/列車|鉄道|乗車日|\btrain\b/i.test(text);
+      const train=/列車|鉄道|新幹線|乗車日|出発駅|到着駅|\btrain\b/i.test(text);
       return {kind:'move',mode:train?'鉄道':/バス|\bbus\b/i.test(text)?'バス':'飛行機',number,from,to,date,
         end:readDate(value('到着日|arrival date')||arrival),dep:readTime(value('出発時刻|出発時間|departure time')||departure),
         arr:readTime(value('到着時刻|到着時間|arrival time')||arrival),fromZone:infer(from),toZone:infer(to)};

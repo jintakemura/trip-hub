@@ -51,3 +51,12 @@ test('Saved itinerary and calendar avoid private fields and HTML injection',()=>
   assert.doesNotMatch(html,/<script|PRIVATE|749331|https?:/i);
   assert.doesNotMatch(J.calendar(t).text,/PRIVATE|749331/);
 });
+test('A train number that looks like a flight stays a rail leg after PDF import',()=>{
+  const rail=J.parse('Train: JR123\nFrom: Tokyo Station\nTo: Kyoto\nDeparture: 2027-05-04 10:30\nArrival: 2027-05-04 12:55');
+  const leg=J.merge(base,rail).find(d=>d.date==='2027-05-04').legs[0];
+  assert.equal(leg.mode,'鉄道');assert.equal(J.air(leg),false);
+  assert.equal(leg.fromZone,'Asia/Tokyo');assert.equal(leg.toZone,'Asia/Tokyo');
+  assert.equal(J.infer('新大阪駅'),'Asia/Tokyo');
+  assert.equal(J.infer('駅名未確定'),'');
+  assert.equal(J.air({number:'JL123'}),true);
+});

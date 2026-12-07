@@ -60,3 +60,26 @@ body:has(.jh-dialog[open]){overflow:hidden}
 .jh-field.jh-file-picker input{position:absolute;inset:0;opacity:0;cursor:pointer;height:100%;margin:0}
 .jh-file-picker:focus-within{outline:3px solid var(--teal);outline-offset:3px}
 .jh-file-picker:has(input:disabled){opacity:.6}
+
+.jh-dialog [hidden]{display:none!important}
+.jh-archive{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:13px 15px;border:1px solid var(--teal);border-radius:13px;background:var(--bg)}
+.jh-archive p{color:var(--ink);flex:1 1 280px;font-size:14px}
+.jh-dialog .jh-archive .jh-store{background:#126663;color:#fff;border:1px solid #126663;font-weight:700;min-height:46px}
+.jh-archive,.jh-source,.jh-card{min-width:0;overflow-wrap:anywhere}
+.jh-dialog .jh-file-picker{min-height:68px;cursor:pointer}
+.jh-dialog .jh-file-picker.is-dragging{outline:3px solid var(--teal);background:var(--accent-soft)}
+.jh-dialog .jh-file-picker *{overflow-wrap:anywhere}
+.jh-source .jh-row{margin-bottom:5px}
+.jh-paste[open]{display:grid;gap:12px}
+.jh-paste summary{padding-block:8px}
+.jh-item-error{padding:9px 12px;border-inline-start:3px solid currentColor;background:var(--bg);font-size:14px;scroll-margin-top:80px}
+.jh-dialog .jh-body,.jh-dialog .jh-stack,.jh-dialog .jh-field{grid-template-columns:minmax(0,1fr)}
+@media(max-width:510px){
+  .jh-dialog .jh-store{flex:auto}
+  .jh-dialog .jh-archive{gap:8px;padding:12px}
+  .jh-dialog .jh-archive p{font-size:13px}
+}
+.jh-dialog .jh-read-actions{position:sticky;bottom:0;padding-block:10px max(10px,env(safe-area-inset-bottom));background:var(--surface);box-shadow:0 -5px 12px var(--surface);z-index:1}
+.jh-dialog .jh-read-actions button{flex:1 1 auto;min-height:44px}
+.jh-dialog .jh-top{z-index:2}
+.jh-dialog .jh-source,.jh-dialog textarea{scroll-margin-block:90px}
