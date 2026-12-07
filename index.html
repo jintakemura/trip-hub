@@ -556,6 +556,11 @@ h2{font-size:22px}
 header.hero{position:relative;overflow:hidden;border-radius:20px;padding:30px clamp(20px,4vw,40px);background:linear-gradient(118deg,var(--hero1) 0%,var(--hero1) 35%,var(--hero2) 100%);color:#fff;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 24px;min-height:150px}
 header.hero > *{position:relative;z-index:1}
 header.hero .eyebrow{color:rgba(255,255,255,.72)}
+.trip-brand-row{display:flex;align-items:center;gap:12px 22px;flex-wrap:wrap}
+header.hero #tripWallet{display:inline-flex;align-items:center;justify-content:center;gap:9px;background:#fff;color:#124d55;border:1px solid #fff;font-size:16px;font-weight:700;min-height:48px;padding:11px 18px;border-radius:12px;box-shadow:0 3px 12px #051f3426}
+header.hero #tripWallet:focus-visible{outline:3px solid #ffdc83;outline-offset:3px}
+header.hero #tripWallet:hover{background:#dcfff7}
+@media(max-width:540px){header.hero>div:first-of-type{width:100%}header.hero #tripWallet{width:100%}}
 header.hero h1{font-size:clamp(36px,7vw,58px);line-height:1.05}
 header.hero p{margin:6px 0 0;color:rgba(255,255,255,.82)}
 header.hero .hero-art{position:absolute;right:-20px;top:0;height:100%;width:min(560px,80%);z-index:0;opacity:.9;pointer-events:none}
@@ -1373,13 +1378,18 @@ html:has(#overlay:not([hidden])){overflow:hidden}
     </svg>
     <div>
       <div class="eyebrow">TRAVEL PLANNER</div>
-      <h1>Trip HUB</h1>
+      <div class="trip-brand-row">
+        <h1>Trip HUB</h1>
+        <button type="button" id="tripWallet" class="tw-open" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v4a3 3 0 0 0 0 6v4H3v-4a3 3 0 0 0 0-6z"/><path d="M15 6v2m0 3v2m0 3v2"/></svg>
+          チケット・書類
+        </button>
+      </div>
       <p>次の旅も、その先の旅も。海外周遊の予約から、旅のしおりまで。</p>
       <div class="hero-flags" id="heroFlags" aria-label="訪れた国"></div>
     </div>
     <div class="sec-head tools" style="margin:0">
       <label class="muted" for="yearSel" style="font-size:13px">表示する年</label>
-        <button type="button" id="tripWallet" class="tw-open" hidden>チケット・書類</button>
       <select id="yearSel"></select>
       <button class="ghost" id="clearSamples" hidden>サンプルを消す</button>
     </div>
@@ -4522,6 +4532,7 @@ html:has(#overlay:not([hidden])){overflow:hidden}
       if (canWrite && user?.id) walletAccount = await user.id();
     } catch (e) {}
     try { assets = await window.claude.use("assets"); } catch (e) { assets = null; }
+    $("#tripWallet").hidden = !walletReady();
     getSample();
     const failed = new Set();
     function syncStatus(collection, failedRead) {
