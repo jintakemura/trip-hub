@@ -34,7 +34,7 @@
     ctx.fillText(trip.title, 48, 224, 624);
     ctx.font = "600 26px " + font;
     ctx.fillStyle = "#9edccf";
-    ctx.fillText((index + 1) + " / " + trip.legs.length + "　" + (leg.mode || (leg.fly ? "飛行機" : "陸路")), 48, 935, 624);
+    ctx.fillText((index + 1) + " / " + trip.legs.length + "　" + [leg.mode || (leg.fly ? "飛行機" : ""),leg.locationNote].filter(Boolean).join("・"), 48, 935, 624);
     ctx.fillStyle = "#ffffff";
     ctx.font = "600 36px " + font;
     ctx.fillText(leg.from, 48, 997, 624);
