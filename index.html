@@ -2108,11 +2108,12 @@ html:has(#overlay:not([hidden])){overflow:hidden}
   };
   function modeKind(l) {
     if (!l) return "unknown";
-    if (isFlight(l)) return "plane";
     const m = String(l.mode || "") + " " + String(l.number || "");
+    // Prefer an explicit vehicle over a flight-like service number.
     if (/フェリー|船|ferry/i.test(m)) return "ship";
-    if (/バス|bus|CTM|ALSA|Damas|Avanza/i.test(m)) return "bus";
-    if (/鉄道|列車|電車|Alfa|AVE|Renfe|ONCF|Boraq|近郊|train|Urbano|メトロ|地下鉄|トラム/i.test(m)) return "train";
+    if (/バス|シャトル|\bbus\b|\bcoach\b|shuttle|CTM|ALSA|Damas|Avanza/i.test(m.replace(/エアバス/g, ""))) return "bus";
+    if (/鉄道|列車|電車|新幹線|Alfa|\bAVE\b|Renfe|ONCF|Boraq|近郊|train|rail|tram|metro|shinkansen|Urbano|メトロ|地下鉄|トラム/i.test(m)) return "train";
+    if (isFlight(l)) return "plane";
     if (/ツアー|タクシー|車|tour|taxi/i.test(m)) return "car";
     return "unknown";
   }
@@ -2275,8 +2276,9 @@ html:has(#overlay:not([hidden])){overflow:hidden}
   function globeLegs(t) {
     return TripGlobeRoute.collect(t, STEP_MODES, J.infer).map(({leg, date, fromLL, toLL, estimated, cityRoute}) => {
       const a = fromLL && [fromLL[1], fromLL[0]], b = toLL && [toLL[1], toLL[0]];
+      const vehicle = modeKind(leg);
       return {a,b,dist:a && b ? d3.geoDistance(a,b) : 0,interp:a && b ? d3.geoInterpolate(a,b) : null,
-        cityRoute, fly:isFlight(leg),from:cityRoute ? leg.from : shortName(leg.from || leg.fromSpot) || "出発地未入力",
+        cityRoute, vehicle, fly:vehicle === "plane",from:cityRoute ? leg.from : shortName(leg.from || leg.fromSpot) || "出発地未入力",
         to:cityRoute ? leg.to : shortName(leg.to || leg.toSpot) || "到着地未入力",
         missing:[!a && (leg.fromSpot || leg.from), !b && (leg.toSpot || leg.to)].filter(Boolean),
         locationNote:!a || !b ? "位置未設定" : estimated ? "位置は目安" : "",
@@ -2426,6 +2428,68 @@ html:has(#overlay:not([hidden])){overflow:hidden}
     if (leg.cityRoute) return Math.max(1, Math.min(cityMap ? cityZoomLimit : 22, 0.72 / Math.max(leg.dist, 0.001)));
     return Math.max(1, Math.min(video ? 6 : 10, 0.38 / Math.max(leg.dist, 0.03)));
   }
+  // The same high-resolution sprites are composited into the live and MP4 canvases.
+  function vehicleSprite(kind) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 160;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(4, 4);
+    ctx.translate(20, 20);
+    ctx.lineJoin = ctx.lineCap = "round";
+    const ink = "#102c46", white = "#fff", glass = "#98e1f4";
+    function shape(path, fill, stroke = ink, width = 1.6) {
+      const outline = new Path2D(path);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(outline); }
+      if (stroke) {
+        ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(outline);
+      }
+    }
+    function disc(x, y, r, color) {
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+    if (kind === "train") {
+      const body = "M-11 6V-8Q-11-14-5-14H5Q11-14 11-8V6Q11 10 7 10H-7Q-11 10-11 6Z";
+      const rails = "M-6 9L-11 16M6 9L11 16M-8 13H8";
+      shape(rails, null, white, 5);
+      shape(rails, null, ink, 2.2);
+      shape(body, white, white, 5);
+      shape(body, "#f15a45");
+      shape("M-8-5Q-8-8-5-8H5Q8-8 8-5V0H-8ZM0-8V0", glass);
+      shape("M-3-11H3", null, white, 1.8);
+      shape("M-8 7H8", null, ink, 1.8);
+      for (const x of [-6, 6]) disc(x, 3.6, 1.8, white);
+    } else if (kind === "bus") {
+      const body = "M-15 6V-7Q-15-10-12-10H8Q13-10 14-4L16 3V7H-15Z";
+      shape(body, white, white, 5);
+      for (const x of [-9, 10]) disc(x, 7, 5.5, white);
+      shape(body, "#ffbb32");
+      shape("M-12-7H4V0H-12ZM-7-7V0M-1-7V0M8-7H11L13 0H8Z", glass);
+      shape("M-14 3H5", null, "#bf561b", 1.6);
+      for (const x of [-9, 10]) {
+        disc(x, 7, 4, ink); disc(x, 7, 1.7, white);
+      }
+    } else {
+      const hull = "M-15 2H4L16-1L10 9H-11Z";
+      const cabin = "M-12 2V-5H-7V-10H6L10-5H12V2Z";
+      const chimney = "M-6-10V-14H0V-10Z";
+      const waves = "M-15 12Q-11 9-7 12T1 12T9 12T16 12";
+      for (const path of [chimney, cabin, hull, waves]) shape(path, null, white, 5);
+      shape(chimney, "#f15a45");
+      shape(cabin, white);
+      shape("M-7-5H10M-1-10V-5", null);
+      for (const x of [-8, -3, 2, 7]) disc(x, -1.7, 1.35, ink);
+      shape(hull, "#2586df");
+      shape(waves, null, ink, 2.1);
+    }
+    return canvas;
+  }
+  const globeVehicles = new Map(["train", "bus", "ship"].map(kind => [kind, vehicleSprite(kind)]));
+  function globeFocus(leg, progress) {
+    if (!leg.interp) return leg.a || leg.b;
+    // Let the vehicle cross the frame while the camera follows the route.
+    const track = globeVehicles.has(leg.vehicle) ? 0.32 + progress * 0.36 : progress;
+    return leg.interp(track);
+  }
   function globeFrame(now) {
     requestAnimationFrame(globeFrame);
     const sec = $("#globeSec"), cv = $("#globe");
@@ -2444,7 +2508,7 @@ html:has(#overlay:not([hidden])){overflow:hidden}
     }
     // camera
     const cur = GL.legs[GL.i];
-    const focus = cur.interp ? cur.interp(Math.min(1, GL.t)) : cur.a || cur.b;
+    const focus = globeFocus(cur, Math.min(1, GL.t));
     if (focus && !GL.drag && now > GL.idleUntil) {
       const tr = [-focus[0], -focus[1] * (1 - 0.25 / GL.zoom)];
       let dl = tr[0] - GL.rot[0]; dl = ((dl + 540) % 360) - 180;
@@ -2529,7 +2593,11 @@ html:has(#overlay:not([hidden])){overflow:hidden}
     }
     ctx.font = "700 12px 'Zen Kaku Gothic New', sans-serif";
     let lowerLabel = null;
-    if (cur.cityRoute) {
+    const vehicle = globeVehicles.get(cur.vehicle);
+    if (vehicle && cur.interp) {
+      // Keep both names on the outside of the route, clear of the moving icon.
+      lowerLabel = cur.a[1] < cur.b[1] ? cur.a : cur.b;
+    } else if (cur.cityRoute) {
       const start = proj(cur.a), end = proj(cur.b);
       const clearance = (ctx.measureText(cur.from).width + ctx.measureText(cur.to).width) / 2 + 16;
       if (Math.abs(start[0] - end[0]) < clearance) lowerLabel = start[1] > end[1] ? cur.a : cur.b;
@@ -2538,9 +2606,10 @@ html:has(#overlay:not([hidden])){overflow:hidden}
       if (!p || d3.geoDistance(p, center) > 1.5) continue;
       const [x, y] = proj(p);
       let labelY = y - 9;
-      if (cur.cityRoute) {
+      if (cur.cityRoute || vehicle) {
         const below = p === lowerLabel;
-        labelY = y + (below ? 30 : -20);
+        const offset = vehicle ? 25 : 20;
+        labelY = y + (below ? offset + 10 : -offset);
         ctx.lineWidth = 1; ctx.strokeStyle = C.ink;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + (below ? 16 : -16)); ctx.stroke();
       }
@@ -2562,6 +2631,11 @@ html:has(#overlay:not([hidden])){overflow:hidden}
         ctx.moveTo(11, 0); ctx.lineTo(2, -2); ctx.lineTo(-3, -9); ctx.lineTo(-6, -9); ctx.lineTo(-3, -2); ctx.lineTo(-8, -2); ctx.lineTo(-10, -5); ctx.lineTo(-12, -5); ctx.lineTo(-11, 0);
         ctx.lineTo(-12, 5); ctx.lineTo(-10, 5); ctx.lineTo(-8, 2); ctx.lineTo(-3, 2); ctx.lineTo(-6, 9); ctx.lineTo(-3, 9); ctx.lineTo(2, 2); ctx.closePath();
         ctx.fill(); ctx.stroke();
+      } else if (vehicle) {
+        if (proj(cur.b)[0] < proj(cur.a)[0]) ctx.scale(-1, 1);
+        ctx.shadowColor = "rgba(8,22,37,.4)";
+        ctx.shadowBlur = 4; ctx.shadowOffsetY = 2;
+        ctx.drawImage(vehicle, -20, -20, 40, 40);
       } else {
         const pulse = 5 + 2 * Math.sin(now / 160);
         ctx.fillStyle = C.saffron; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(0, 0, pulse + 4, 0, Math.PI * 2); ctx.fill();
@@ -2578,7 +2652,7 @@ html:has(#overlay:not([hidden])){overflow:hidden}
     return {
       title: trip.title || trip.place || "旅のルート", legs,
       draw(ctx, width, height, index, progress, time) {
-        const leg = legs[index], focus = leg.interp ? leg.interp(progress) : leg.a || leg.b || [0,0];
+        const leg = legs[index], focus = globeFocus(leg, progress) || [0,0];
         const zoom = autoGlobeZoom(leg, true);
         const state = {legs, i: index, t: progress, zoom, rot: [-focus[0], -focus[1]]};
         drawGlobe(ctx, width, height, state, time, colors, visited, color);
