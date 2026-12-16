@@ -46,9 +46,17 @@
     const byId = id => document.getElementById(id);
     const create = byId("storyCreate"), cancel = byId("storyCancel"), download = byId("storyDownload");
     const share = byId("storyShare"), status = byId("storyStatus");
-    let worker = null, file = null, url = null;
+    let worker = null, file = null, url = null, resume = null;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && resume) {
+        const next = resume;
+        resume = null;
+        next();
+      }
+    });
 
     function stop() {
+      resume = null;
       if (worker) worker.terminate();
       worker = null;
       create.disabled = false;
@@ -83,7 +91,7 @@
         cancel.hidden = false;
         status.textContent = "動画を準備中…";
         task.onerror = () => { if (worker === task) failed(); };
-        task.onmessage = ({data}) => {
+        task.onmessage = async ({data}) => {
           if (worker !== task) return;
           try {
             if (data.type === "error") { failed(); return; }
@@ -97,6 +105,15 @@
               stop();
               status.textContent = "動画ができました（縦長9:16・MP4）。";
               share.hidden = !navigator.canShare?.({files: [file]});
+              return;
+            }
+            if (frame === 0 && trip.prepare) await trip.prepare();
+            if (worker !== task) return;
+            // The worker requests one frame at a time. Keep that request
+            // until the page is visible again, without polling or skipping.
+            if (document.hidden) {
+              resume = () => task.onmessage({data});
+              status.textContent = "動画作成を一時停止中です。画面に戻ると再開します。";
               return;
             }
             if (frame === frames) {
