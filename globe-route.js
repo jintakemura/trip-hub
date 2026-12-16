@@ -70,6 +70,19 @@
   }
 
   function collect(trip, stepModes, inferZone = () => "") {
+    // A trip can have a curated city sequence for playback. Keep repeated visits
+    // and take the travel date and mode from each incoming segment.
+    const stops = trip.globeStops;
+    if (Array.isArray(stops) && stops.length > 1 && stops.every(stop =>
+      typeof stop?.name === "string" && stop.name.trim() && coord(stop.ll))) {
+      return stops.slice(1).map((to, index) => {
+        const from = stops[index];
+        return {
+          leg: {from: from.name, to: to.name, mode: String(to.mode || "")},
+          date: to.date, fromLL: coord(from.ll), toLL: coord(to.ll), cityRoute: true
+        };
+      });
+    }
     const days = (Array.isArray(trip.days) ? trip.days : []).filter(Boolean);
     const known = new Map(), overrides = new Map();
     for (const day of days) {
